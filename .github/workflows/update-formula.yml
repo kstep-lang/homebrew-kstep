@@ -1,0 +1,121 @@
+name: Update formula
+
+# Rewrites Formula/kstep.rb after a kstep-lang/kSTEP release (ADR-0100 there).
+# Triggered by the repository_dispatch event `kstep-release` (sent by the release workflow of
+# kSTEP) or manually. Untrusted event data only ever reaches the shell through `env:`, is
+# validated with strict regexes first, and the download URLs are built from the version here,
+# never taken from the payload. Both checksums are recomputed from the actual downloads.
+on:
+  repository_dispatch:
+    types: [kstep-release]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version without v, e.g. 0.6.0'
+        required: true
+        type: string
+      macos_sha256:
+        description: 'SHA-256 of kstep-<version>-macos-aarch64-native.zip'
+        required: true
+        type: string
+      linux_sha256:
+        description: 'SHA-256 of kstep-<version>-linux-x86-64-native.zip'
+        required: true
+        type: string
+      allow_downgrade:
+        description: 'Allow a version lower than the current one'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tap-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Validate the inputs
+        id: in
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          P_VERSION: ${{ github.event.client_payload.version }}
+          P_MAC_SHA: ${{ github.event.client_payload.platforms['macos-aarch64'].sha256 }}
+          P_LIN_SHA: ${{ github.event.client_payload.platforms['linux-x86-64'].sha256 }}
+          I_VERSION: ${{ inputs.version }}
+          I_MAC_SHA: ${{ inputs.macos_sha256 }}
+          I_LIN_SHA: ${{ inputs.linux_sha256 }}
+          I_DOWNGRADE: ${{ inputs.allow_downgrade }}
+        run: |
+          if [ "$EVENT_NAME" = "repository_dispatch" ]; then
+            VERSION="$P_VERSION"; MAC="$P_MAC_SHA"; LIN="$P_LIN_SHA"; DOWN=false
+          else
+            VERSION="$I_VERSION"; MAC="$I_MAC_SHA"; LIN="$I_LIN_SHA"; DOWN="$I_DOWNGRADE"
+          fi
+          VRE='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          SRE='^[0-9a-f]{64}$'
+          [[ "$VERSION" =~ $VRE ]] || { echo "::error::invalid version"; exit 1; }
+          [[ "$MAC" =~ $SRE ]] || { echo "::error::invalid macOS sha256"; exit 1; }
+          [[ "$LIN" =~ $SRE ]] || { echo "::error::invalid Linux sha256"; exit 1; }
+          [ "$DOWN" = "true" ] || DOWN=false
+          {
+            echo "version=$VERSION"
+            echo "mac=$MAC"
+            echo "lin=$LIN"
+            echo "down=$DOWN"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check out the tap
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true  # the only push of this workflow uses the job's own GITHUB_TOKEN
+
+      - name: Verify the checksums against the real downloads
+        env:
+          VERSION: ${{ steps.in.outputs.version }}
+          MAC: ${{ steps.in.outputs.mac }}
+          LIN: ${{ steps.in.outputs.lin }}
+        run: |
+          for pair in "macos-aarch64:$MAC" "linux-x86-64:$LIN"; do
+            platform="${pair%%:*}"; want="${pair#*:}"
+            name="kstep-$VERSION-$platform-native.zip"
+            curl -fsSL --proto '=https' --max-filesize 200000000 --retry 3 --max-time 300 \
+              -o "$RUNNER_TEMP/$name" \
+              "https://github.com/kstep-lang/kSTEP/releases/download/v$VERSION/$name"
+            got="$(sha256sum "$RUNNER_TEMP/$name" | cut -d' ' -f1)"
+            if [ "$got" != "$want" ]; then
+              echo "::error::sha256 of $name differs from the announced value ($got vs $want)"
+              exit 1
+            fi
+          done
+
+      - name: Rewrite the formula
+        env:
+          VERSION: ${{ steps.in.outputs.version }}
+          MAC: ${{ steps.in.outputs.mac }}
+          LIN: ${{ steps.in.outputs.lin }}
+          DOWN: ${{ steps.in.outputs.down }}
+        run: |
+          FLAGS=()
+          if [ "$DOWN" = "true" ]; then FLAGS+=(--allow-downgrade); fi
+          python3 -I scripts/update-formula.py "$VERSION" "$MAC" "$LIN" "${FLAGS[@]}"
+          ruby -c Formula/kstep.rb
+
+      - name: Commit and push
+        env:
+          VERSION: ${{ steps.in.outputs.version }}
+        run: |
+          if git diff --quiet; then
+            echo "::notice::Formula already at $VERSION, nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/kstep.rb
+          git commit -m "kstep $VERSION"
+          git push origin HEAD:master

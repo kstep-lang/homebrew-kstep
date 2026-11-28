@@ -1,0 +1,67 @@
+= homebrew-kstep
+:toc:
+
+Homebrew tap for https://kstep.dev[kSTEP], STEP (ISO 10303) as a typed Kotlin DSL.
+
+[IMPORTANT]
+====
+Status: prepared, not published. The tap exists only locally and the formula holds placeholder values
+(`0.0.0`, all-zero checksums). No kSTEP release with native archives exists yet, so
+`brew install` cannot work until the first release that carries them has been published and the
+update workflow has run.
+====
+
+== Install (after the first release with native archives)
+
+[source,sh]
+----
+brew install kstep-lang/kstep/kstep
+kstep --version
+----
+
+The formula installs the native runtime archive (`kstep-<version>-<platform>-native.zip`) of the
+matching kSTEP release plus its two dependencies from Homebrew: `opencascade` (OCCT 7.9.x) and
+`openjdk@21`.
+
+== Platforms
+
+|===
+|Platform |Status
+
+|macOS, Apple Silicon |Verified end to end on a real machine: install, `brew test`, `brew linkage`.
+|Linux x86-64 (Linuxbrew) |Unverified. The Linux bridge is built on Ubuntu 26.04 against the distro OCCT and may fail on glibc/libstdc++ symbol versions under Linuxbrew. The formula points the launcher at Homebrew's OCCT through `KSTEP_OCCT_LIB_DIR`.
+|Intel Mac, Windows |Not supported.
+|===
+
+OpenCascade is not part of the archives (LGPL, linked dynamically) and no Java runtime is bundled.
+A major OCCT upgrade (8.x) changes the library names the bridge was linked against; `kstep --version`
+then reports `occt: unavailable` until a new kSTEP release is installed.
+
+== How the formula is updated
+
+`scripts/update-formula.py` rewrites the version, the two download URLs and the two checksums. The
+workflow `.github/workflows/update-formula.yml` runs it on a `repository_dispatch` event of type
+`kstep-release`, which the release workflow of `kstep-lang/kSTEP` sends after the GitHub release has
+been published. The workflow
+
+* validates every value with strict regexes before use and passes event data only through `env:`;
+* builds the download URLs itself from the version, never from the payload;
+* downloads both archives and recomputes their SHA-256 before touching the formula;
+* refuses a version lower than the current one unless told otherwise.
+
+The sender needs the repository secret `HOMEBREW_TAP_TOKEN` on the kSTEP side (a fine-grained
+personal access token limited to this repository, Contents: read and write). Without it the kSTEP
+release skips the tap update with a notice. Manual run:
+
+[source,sh]
+----
+gh workflow run update-formula.yml -R kstep-lang/homebrew-kstep \
+  -f version=0.6.0 -f macos_sha256=<sha> -f linux_sha256=<sha>
+----
+
+The formula is not installed or tested on GitHub runners by this repository. Checks that run here
+are limited to `ruby -c` and the offline self-test (`bash scripts/test-update-formula.sh`).
+
+== License
+
+Apache-2.0, see `LICENSE`. The names and logos are not covered by the license.
