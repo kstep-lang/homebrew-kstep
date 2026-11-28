@@ -59,16 +59,18 @@ def main(argv):
     with open(args.formula, encoding="utf-8") as fh:
         text = fh.read()
 
-    cur = re.search(r'^  version "([^"\n]+)"$', text, re.M)
+    # Homebrew reads the version from the URL, so the formula has no version line; the current version is
+    # the one in the macOS URL. A stray `version` line, if someone adds one, is kept in step.
+    cur = re.search(r"download/v([0-9.]+)/kstep-[0-9.]+-macos-aarch64-native\.zip", text)
     if cur is None:
-        die("formula has no version line")
+        die("formula has no macOS download URL")
     old = parse_version(cur.group(1))
     if new < old and not args.allow_downgrade:
         die(f"refusing to downgrade {cur.group(1)} -> {args.version} (use --allow-downgrade)")
 
-    out, n = re.subn(r'^  version "[^"\n]+"$', lambda _m: f'  version "{args.version}"', text, count=0, flags=re.M)
-    if n != 1:
-        die("expected exactly one version line")
+    out, n = re.subn(r'^  version "[^"\n]+"$', lambda _m: f'  version "{args.version}"', text, flags=re.M)
+    if n > 1:
+        die("expected at most one version line")
     for platform in PLATFORMS:
         pattern = re.compile(
             r'(?P<ind>[ ]+)url "https://github\.com/' + re.escape(REPO) + r'/releases/download/v[0-9.]+/kstep-[0-9.]+-'

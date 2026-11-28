@@ -13,7 +13,7 @@ fresh() { cp "$SRC" "$WORK/f.rb"; }
 want() { run "${@:2}"; local rc=$?; [ "$rc" -eq "$1" ]; check "rc=$rc want $1: ${*:2}" $?; }
 
 fresh; want 0 1.2.3 "$A" "$B"
-grep -q 'version "1.2.3"' "$WORK/f.rb"; check "version rewritten" $?
+grep -q 'v1.2.3/kstep-1.2.3-linux-x86-64-native.zip"' "$WORK/f.rb"; check "linux url carries the version" $?
 grep -q "download/v1.2.3/kstep-1.2.3-macos-aarch64-native.zip\"" "$WORK/f.rb"; check "macos url rewritten" $?
 grep -q "sha256 \"$A\"" "$WORK/f.rb" && grep -q "sha256 \"$B\"" "$WORK/f.rb"; check "both shas rewritten" $?
 ruby -c "$WORK/f.rb" >/dev/null 2>&1; check "result is valid ruby" $?
@@ -34,6 +34,6 @@ want 1 '1.2.3' "$A" "$B" --macos-url "https://github.com/other/repo/releases/dow
 want 1 '01.2.3' "$A" "$B"
 want 1 '1.2.3-rc1' "$A" "$B"
 cmp -s "$WORK/f.rb" "$SRC"; check "rejected input leaves the formula untouched" $?
-sed -i.bak 's/^  version.*$//' "$WORK/f.rb"; want 1 1.2.3 "$A" "$B"
+sed -i.bak 's/macos-aarch64-native.zip"/macos-native.zip"/' "$WORK/f.rb"; want 1 1.2.3 "$A" "$B"
 echo "PASS $PASSED/$TOTAL"
 [ "$PASSED" -eq "$TOTAL" ]
