@@ -5,13 +5,10 @@ Homebrew tap for https://kstep.dev[kSTEP], STEP (ISO 10303) as a typed Kotlin DS
 
 [IMPORTANT]
 ====
-Status: prepared, not published. The tap exists only locally and the formula holds placeholder values
-(`0.0.0`, all-zero checksums). No kSTEP release with native archives exists yet, so
-`brew install` cannot work until the first release that carries them has been published and the
-update workflow has run.
+Status: in service for macOS on Apple Silicon. The formula was updated to 0.6.0 by `update-formula.yml` on 2026-11-29; `brew install`, `brew test`, `brew linkage` and `brew audit --strict` passed on a real Apple Silicon Mac. Linux (Linuxbrew) is untested. The automatic update after each kSTEP release needs the secret `HOMEBREW_TAP_TOKEN` in `kstep-lang/kSTEP`, which is not set yet; until then run `update-formula.yml` by hand after a release.
 ====
 
-== Install (after the first release with native archives)
+== Install
 
 [source,sh]
 ----
