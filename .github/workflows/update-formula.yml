@@ -1,4 +1,5 @@
 name: Update formula
+# Touched in the last pushed commit so that GitHub registers the workflow after the first push.
 
 # Rewrites Formula/kstep.rb after a kstep-lang/kSTEP release (ADR-0100 there).
 # Triggered by the repository_dispatch event `kstep-release` (sent by the release workflow of
