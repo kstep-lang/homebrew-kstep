@@ -17,16 +17,16 @@ class Kstep < Formula
 
   on_macos do
     on_arm do
-      url "https://github.com/kstep-lang/kSTEP/releases/download/v0.7.0/kstep-0.7.0-macos-aarch64-native.zip"
-      sha256 "dbe5d666d0ca1b95a49bff26c53e7a7f13463636ce94bc5475bedf962bafa85a"
+      url "https://github.com/kstep-lang/kSTEP/releases/download/v0.8.0/kstep-0.8.0-macos-aarch64-native.zip"
+      sha256 "00c8c25af0b28a9bb072ec259b546b9b79f65b4b8338ff3d04211375c104afa0"
     end
   end
 
   on_linux do
     on_intel do
       # Unverified: built on Ubuntu 26.04; Linuxbrew may fail on glibc/libstdc++ symbol versions.
-      url "https://github.com/kstep-lang/kSTEP/releases/download/v0.7.0/kstep-0.7.0-linux-x86-64-native.zip"
-      sha256 "4a92d858562adb40860042cd5d1a159a48df2c61e3f32cad9234c7a345d6aa36"
+      url "https://github.com/kstep-lang/kSTEP/releases/download/v0.8.0/kstep-0.8.0-linux-x86-64-native.zip"
+      sha256 "db52d19290d33f460a021db3dd572ec03a059ef1f017feab0669ec6c77fe3a3e"
     end
   end
 
