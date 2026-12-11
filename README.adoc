@@ -6,6 +6,8 @@ Homebrew tap for https://kstep.dev[kSTEP], STEP (ISO 10303) as a typed Kotlin DS
 [IMPORTANT]
 ====
 Status: in service for macOS on Apple Silicon. The formula was updated to 0.6.0 by `update-formula.yml` on 2026-11-29; `brew install`, `brew test`, `brew linkage` and `brew audit --strict` passed on a real Apple Silicon Mac. Linux (Linuxbrew) is untested. The automatic update after each kSTEP release needs the secret `HOMEBREW_TAP_TOKEN` in `kstep-lang/kSTEP`, which is not set yet; until then run `update-formula.yml` by hand after a release.
+
+The desktop cask `kstep-desktop` exists but is *disabled and not installable* until a kSTEP release carries a notarised `kSTEP-<version>.dmg`. The signing and notarisation chain has not yet run against Apple on the kSTEP side (ADR-0142 there).
 ====
 
 == Install
@@ -20,6 +22,27 @@ The formula installs the native runtime archive (`kstep-<version>-<platform>-nat
 matching kSTEP release plus its two dependencies from Homebrew: `opencascade` (OCCT 7.9.x) and
 `openjdk@21`.
 
+== Desktop app (cask)
+
+[source,sh]
+----
+brew install --cask kstep-lang/kstep/kstep-desktop
+----
+
+Not installable yet, see the status above. Once a release ships a notarised dmg, the cask installs
+`kSTEP.app` into `/Applications`. Limits:
+
+* macOS on Apple Silicon only.
+* The packaged app is JVM-only: no geometry preview, no STEP/glTF export, no STEP import.
+* Only the dmg is stapled, not the app inside it, so the first start needs an online Gatekeeper check.
+* Finder shows the mapped version (0.8.0 appears as 8.0.0).
+* `brew uninstall --zap` removes `~/Library/Application Support/kSTEP` (settings, drafts, MCP token).
+  The API keys for the AI providers live in the macOS Keychain (`dev.kstep.desktop.ai.<provider>`)
+  and are not removed.
+* `kstep desktop` from the formula finds the app in `/Applications` (or `~/Applications`), so formula
+  and cask work together.
+* The cask may stay behind the formula: a release without a notarised dmg updates only the formula.
+
 == Platforms
 
 |===
@@ -27,6 +50,7 @@ matching kSTEP release plus its two dependencies from Homebrew: `opencascade` (O
 
 |macOS, Apple Silicon |Verified end to end on a real machine: install, `brew test`, `brew linkage`.
 |Linux x86-64 (Linuxbrew) |Unverified. The Linux bridge is built on Ubuntu 26.04 against the distro OCCT and may fail on glibc/libstdc++ symbol versions under Linuxbrew. The formula points the launcher at Homebrew's OCCT through `KSTEP_OCCT_LIB_DIR`.
+|macOS, Apple Silicon, desktop app (cask `kstep-desktop`) |Disabled until the first notarised dmg release. Unverified.
 |Intel Mac, Windows |Not supported.
 |===
 
@@ -36,7 +60,7 @@ then reports `occt: unavailable` until a new kSTEP release is installed.
 
 == How the formula is updated
 
-`scripts/update-formula.py` rewrites the version, the two download URLs and the two checksums. The
+`scripts/update-formula.py` rewrites the version, the two download URLs and the two checksums of the formula and, when a desktop entry is given, the version and checksum of `Casks/kstep-desktop.rb` (and removes its `disable!` line). The
 workflow `.github/workflows/update-formula.yml` runs it on a `repository_dispatch` event of type
 `kstep-release`, which the release workflow of `kstep-lang/kSTEP` sends after the GitHub release has
 been published. The workflow
@@ -44,6 +68,10 @@ been published. The workflow
 * validates every value with strict regexes before use and passes event data only through `env:`;
 * builds the download URLs itself from the version, never from the payload;
 * downloads both archives and recomputes their SHA-256 before touching the formula;
+* accepts an optional payload entry `desktop-macos-aarch64` (only sent for a notarised dmg), downloads
+  `kSTEP-<version>.dmg`, recomputes its SHA-256 and updates formula and cask in one commit; a payload
+  without the key leaves the cask untouched, a present but malformed entry fails the run. The workflow
+  cannot check notarisation (Ubuntu runner, no `stapler`/`spctl`); it trusts the kSTEP contract;
 * refuses a version lower than the current one unless told otherwise.
 
 The sender needs the repository secret `HOMEBREW_TAP_TOKEN` on the kSTEP side (a fine-grained
@@ -53,11 +81,12 @@ release skips the tap update with a notice. Manual run:
 [source,sh]
 ----
 gh workflow run update-formula.yml -R kstep-lang/homebrew-kstep \
-  -f version=0.6.0 -f macos_sha256=<sha> -f linux_sha256=<sha>
+  -f version=0.6.0 -f macos_sha256=<sha> -f linux_sha256=<sha> \
+  [-f desktop_sha256=<sha>]
 ----
 
 The formula is not installed or tested on GitHub runners by this repository. Checks that run here
-are limited to `ruby -c` and the offline self-test (`bash scripts/test-update-formula.sh`).
+are limited to `ruby -c` (formula and cask) and the offline self-test (`bash scripts/test-update-formula.sh`).
 
 == License
 

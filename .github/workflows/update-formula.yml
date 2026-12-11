@@ -5,7 +5,10 @@ name: Update formula
 # Triggered by the repository_dispatch event `kstep-release` (sent by the release workflow of
 # kSTEP) or manually. Untrusted event data only ever reaches the shell through `env:`, is
 # validated with strict regexes first, and the download URLs are built from the version here,
-# never taken from the payload. Both checksums are recomputed from the actual downloads.
+# never taken from the payload. All checksums are recomputed from the actual downloads.
+# The payload may carry an optional `desktop-macos-aarch64` entry (kSTEP-<version>.dmg); it is only
+# sent for a notarised dmg. With it Casks/kstep-desktop.rb is updated in the same commit; without it
+# the cask is left alone. This workflow cannot check notarisation, it trusts the kSTEP contract.
 on:
   repository_dispatch:
     types: [kstep-release]
@@ -23,6 +26,11 @@ on:
         description: 'SHA-256 of kstep-<version>-linux-x86-64-native.zip'
         required: true
         type: string
+      desktop_sha256:
+        description: 'SHA-256 of kSTEP-<version>.dmg; leave empty if the release has no notarised dmg'
+        required: false
+        type: string
+        default: ''
       allow_downgrade:
         description: 'Allow a version lower than the current one'
         required: false
@@ -39,7 +47,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Validate the inputs
         id: in
@@ -48,6 +56,9 @@ jobs:
           P_VERSION: ${{ github.event.client_payload.version }}
           P_MAC_SHA: ${{ github.event.client_payload.platforms['macos-aarch64'].sha256 }}
           P_LIN_SHA: ${{ github.event.client_payload.platforms['linux-x86-64'].sha256 }}
+          P_DESK_PRESENT: ${{ github.event.client_payload.platforms['desktop-macos-aarch64'] != null }}
+          P_DESK_SHA: ${{ github.event.client_payload.platforms['desktop-macos-aarch64'].sha256 }}
+          I_DESK_SHA: ${{ inputs.desktop_sha256 }}
           I_VERSION: ${{ inputs.version }}
           I_MAC_SHA: ${{ inputs.macos_sha256 }}
           I_LIN_SHA: ${{ inputs.linux_sha256 }}
@@ -55,19 +66,28 @@ jobs:
         run: |
           if [ "$EVENT_NAME" = "repository_dispatch" ]; then
             VERSION="$P_VERSION"; MAC="$P_MAC_SHA"; LIN="$P_LIN_SHA"; DOWN=false
+            DESK=""; DESK_GIVEN=false
+            if [ "$P_DESK_PRESENT" = "true" ]; then DESK="$P_DESK_SHA"; DESK_GIVEN=true; fi
           else
             VERSION="$I_VERSION"; MAC="$I_MAC_SHA"; LIN="$I_LIN_SHA"; DOWN="$I_DOWNGRADE"
+            DESK="$I_DESK_SHA"; DESK_GIVEN=false
+            if [ -n "$DESK" ]; then DESK_GIVEN=true; fi
           fi
           VRE='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
           SRE='^[0-9a-f]{64}$'
           [[ "$VERSION" =~ $VRE ]] || { echo "::error::invalid version"; exit 1; }
           [[ "$MAC" =~ $SRE ]] || { echo "::error::invalid macOS sha256"; exit 1; }
           [[ "$LIN" =~ $SRE ]] || { echo "::error::invalid Linux sha256"; exit 1; }
+          # A desktop entry that is present but empty or malformed is an error, never "absent".
+          if [ "$DESK_GIVEN" = "true" ]; then
+            [[ "$DESK" =~ $SRE ]] || { echo "::error::invalid desktop sha256"; exit 1; }
+          fi
           [ "$DOWN" = "true" ] || DOWN=false
           {
             echo "version=$VERSION"
             echo "mac=$MAC"
             echo "lin=$LIN"
+            echo "desk=$DESK"
             echo "down=$DOWN"
           } >> "$GITHUB_OUTPUT"
 
@@ -81,6 +101,7 @@ jobs:
           VERSION: ${{ steps.in.outputs.version }}
           MAC: ${{ steps.in.outputs.mac }}
           LIN: ${{ steps.in.outputs.lin }}
+          DESK: ${{ steps.in.outputs.desk }}
         run: |
           for pair in "macos-aarch64:$MAC" "linux-x86-64:$LIN"; do
             platform="${pair%%:*}"; want="${pair#*:}"
@@ -94,18 +115,32 @@ jobs:
               exit 1
             fi
           done
+          if [ -n "$DESK" ]; then
+            name="kSTEP-$VERSION.dmg"
+            curl -fsSL --proto '=https' --max-filesize 600000000 --retry 3 --max-time 900 \
+              -o "$RUNNER_TEMP/$name" \
+              "https://github.com/kstep-lang/kSTEP/releases/download/v$VERSION/$name"
+            got="$(sha256sum "$RUNNER_TEMP/$name" | cut -d' ' -f1)"
+            if [ "$got" != "$DESK" ]; then
+              echo "::error::sha256 of $name differs from the announced value ($got vs $DESK)"
+              exit 1
+            fi
+          fi
 
       - name: Rewrite the formula
         env:
           VERSION: ${{ steps.in.outputs.version }}
           MAC: ${{ steps.in.outputs.mac }}
           LIN: ${{ steps.in.outputs.lin }}
+          DESK: ${{ steps.in.outputs.desk }}
           DOWN: ${{ steps.in.outputs.down }}
         run: |
           FLAGS=()
           if [ "$DOWN" = "true" ]; then FLAGS+=(--allow-downgrade); fi
+          if [ -n "$DESK" ]; then FLAGS+=(--desktop-sha256 "$DESK"); fi
           python3 -I scripts/update-formula.py "$VERSION" "$MAC" "$LIN" "${FLAGS[@]}"
           ruby -c Formula/kstep.rb
+          ruby -c Casks/kstep-desktop.rb
 
       - name: Commit and push
         env:
@@ -117,6 +152,8 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/kstep.rb
-          git commit -m "kstep $VERSION"
+          MSG="kstep $VERSION"
+          if ! git diff --quiet -- Casks/; then MSG="kstep $VERSION, kstep-desktop $VERSION"; fi
+          git add Formula/kstep.rb Casks/kstep-desktop.rb
+          git commit -m "$MSG"
           git push origin HEAD:master
