@@ -4,8 +4,8 @@ cask "kstep-desktop" do
   # kSTEP-<version>.dmg (ADR-0142 there). 0.0.0 with the all-zero checksum is a deliberate
   # placeholder: no release has a notarised dmg yet. While version is 0.0.0 the cask is disabled
   # (disable! below); the first update removes that line.
-  version "0.9.0"
-  sha256 "306a46fab4d1ef2008f29819c1a488095b2e9ae1ac19fb92353f3875abf842e3"
+  version "0.9.1"
+  sha256 "e0d9edabffeab272f9c0b64a599f9f6a03a77f321d969e94327fe718a6114af6"
 
   url "https://github.com/kstep-lang/kSTEP/releases/download/v#{version}/kSTEP-#{version}.dmg"
   name "kSTEP"
