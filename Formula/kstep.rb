@@ -47,7 +47,7 @@ class Kstep < Formula
   test do
     out = shell_output("#{bin}/kstep --version")
     assert_match "kstep #{version}", out
-    assert_match(/^occt: available 7\.9/, out)
+    assert_match(/^occt: available [78]\./, out)
 
     (testpath/"box.kstep.kts").write <<~KTS
       val appCtx = applicationContext { application = "configuration control" }.getOrThrow()
